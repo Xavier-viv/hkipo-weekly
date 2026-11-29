@@ -140,9 +140,11 @@ def generate(report, site_url, output):
             rr(draw, (72, yy - 28, 1008, yy + 14), 10, "#fffbfb")
         fit_text(draw, item.get("shortName") or item["name"], (84, yy - 15, 295, yy + 15), 14, bold=True, max_lines=1)
         text(draw, (315, yy), item.get("industry", "其他"), 12, C["ruby"], True)
-        text(draw, (430, yy), money(item["fundraisingHkd100m"]), 14, bold=True)
+        text(draw, (430, yy), money(item["fundraisingHkd100m"]) if item["offerPrice"] > 0 else "—", 14, bold=True)
         text(draw, (555, yy), item.get("issuePeDisplay") or "待核验", 14, C["ruby"], True)
-        text(draw, (665, yy), pct(item["firstDayReturn"]), 15, C["red"] if item["firstDayReturn"] >= 0 else C["green"], True)
+        return_value = item["firstDayReturn"]
+        return_color = C["muted"] if return_value is None else C["red"] if return_value >= 0 else C["green"]
+        text(draw, (665, yy), pct(return_value), 15, return_color, True)
         fit_text(draw, item.get("sponsors") or "—", (775, yy - 15, 990, yy + 15), 11, C["muted"], max_lines=1)
     y += listing_table_height + 30
     rr(draw, (58, y, 1022, y + 205), 24, C["white"], C["line"])

@@ -131,6 +131,7 @@ def source(url: str, label: str, used_for: str, as_of: str | None = None) -> dic
 
 
 SHORT_NAME_BY_CODE = {
+    "01821": "中旅港澳文旅", "09941": "先通医药-B",
     "09621": "远信储能", "07672": "芯德半导体", "09917": "登临科技-P",
     "02206": "新荷花", "02065": "珠海一微-P", "02681": "宏芯宇",
     "06935": "国星宇航",
@@ -147,6 +148,7 @@ INDUSTRY_BY_NAME = {
     "翱捷科技": "半导体",
 }
 INDUSTRY_BY_CODE = {
+    "01821": "文旅消费", "09941": "放射性药物",
     "09621": "新能源", "07672": "半导体", "09917": "半导体",
     "02206": "医疗健康", "02065": "机器人", "02681": "半导体",
     "06935": "航空航天",
@@ -274,6 +276,7 @@ def discover_listing_documents(listing: Listing, stock_id: str) -> tuple[str, st
     doc = html.fromstring(page.decode("utf-8", errors="replace"))
     prospectus_url = ""
     allotment_url = ""
+    introduction_url = ""
     for row in doc.xpath("//tr"):
         row_text = re.sub(r"\s+", " ", row.text_content()).strip()
         hrefs = row.xpath('.//a[contains(@href,".pdf")]/@href')
@@ -281,8 +284,14 @@ def discover_listing_documents(listing: Listing, stock_id: str) -> tuple[str, st
             continue
         if "Listing Documents" in row_text and re.search(r"Global Offering", row_text, re.I):
             prospectus_url = urljoin("https://www1.hkexnews.hk/", hrefs[0])
+        if "Listing Documents" in row_text and re.search(r"Listing by way of Introduction", row_text, re.I):
+            introduction_url = urljoin("https://www1.hkexnews.hk/", hrefs[0])
         if "Allotment Results" in row_text and re.search(r"Offer Price|Allotment Results", row_text, re.I):
             allotment_url = urljoin("https://www1.hkexnews.hk/", hrefs[0])
+    if introduction_url and not prospectus_url and not allotment_url:
+        if listing.funds_hkd != 0 or listing.offer_price != 0:
+            raise RuntimeError(f"Introduction document conflicts with HKEX listing terms for {listing.code}")
+        return introduction_url, ""
     if not prospectus_url or not allotment_url:
         raise RuntimeError(f"Unable to locate final HKEX prospectus/allotment result for {listing.code}")
     return prospectus_url, allotment_url
@@ -406,6 +415,21 @@ def extract_hkd_rmb_rate(prospectus_url: str) -> float:
 
 def derive_issue_pe_record(listing: Listing, stock_id: str) -> dict[str, Any]:
     prospectus_url, allotment_url = discover_listing_documents(listing, stock_id)
+    if not allotment_url:
+        payload = fetch(prospectus_url, timeout=60, attempts=3)
+        if not payload.startswith(b"%PDF"):
+            raise RuntimeError(f"HKEX introduction document is not a PDF for {listing.code}")
+        cover = PdfReader(io.BytesIO(payload)).pages[0].extract_text() or ""
+        if "LISTING BY WAY OF INTRODUCTION" not in cover.upper():
+            raise RuntimeError(f"HKEX introduction document failed cover check for {listing.code}")
+        return {
+            "value": None,
+            "display": "—（介绍上市）",
+            "fiscalYear": None,
+            "basis": "港交所正式上市文件确认以介绍方式上市，无最终发售价及配发结果，发行市盈率不适用",
+            "source": prospectus_url,
+            "verifiedBy": "HKEX-auto",
+        }
     fiscal_year = listing.listing_date.year - 1
     profit_thousand = extract_latest_full_year_profit(prospectus_url, fiscal_year)
     if profit_thousand <= 0:
@@ -913,7 +937,7 @@ def build_report(as_of: date) -> dict[str, Any]:
             raise RuntimeError(f"Missing first-day quote for {listing.code}")
         item.update({
             "firstDayClose": quote["close"],
-            "firstDayReturn": quote["close"] / listing.offer_price - 1,
+            "firstDayReturn": quote["close"] / listing.offer_price - 1 if listing.offer_price > 0 else None,
             "firstDayTurnoverHkd": quote["turnoverHkd"],
             "latestClose": latest_quotes.get(listing.code, {}).get("close"),
         })
@@ -933,7 +957,7 @@ def build_report(as_of: date) -> dict[str, Any]:
         and week_start <= date.fromisoformat(record["receivedOn"]) <= as_of
     ]
 
-    weekly_return_values = [item["firstDayReturn"] for item in weekly_public]
+    weekly_return_values = [item["firstDayReturn"] for item in weekly_public if item["firstDayReturn"] is not None]
     weekly_positive_ratio = (
         sum(1 for value in weekly_return_values if value > 0) / len(weekly_return_values)
         if weekly_return_values else None
@@ -1053,13 +1077,16 @@ def validate_report(report: dict[str, Any]) -> None:
     if report["csrc"]["recordCount"] < 1:
         raise RuntimeError("CSRC filing table record count is empty")
     for item in weekly["companies"]:
-        if item["offerPrice"] <= 0 or item["fundraisingHkd100m"] <= 0:
-            raise RuntimeError(f"Invalid listing economics for {item['stockCode']}")
         if not item.get("issuePeDisplay"):
             raise RuntimeError(
                 f"Missing verified issue P/E for {item['stockCode']}; "
                 "update data/issue_pe.json from the final HKEX prospectus"
             )
+        if item["issuePeDisplay"] == "—（介绍上市）":
+            if item["offerPrice"] != 0 or item["fundraisingHkd100m"] != 0 or item["firstDayReturn"] is not None:
+                raise RuntimeError(f"Invalid introduction listing economics for {item['stockCode']}")
+        elif item["offerPrice"] <= 0 or item["fundraisingHkd100m"] <= 0:
+            raise RuntimeError(f"Invalid listing economics for {item['stockCode']}")
 
 
 def write_report(report: dict[str, Any], output: Path) -> None:

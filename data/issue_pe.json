@@ -119,6 +119,23 @@
       "source": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1105/2026110500055.pdf",
       "allotmentSource": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1112/2026111201542.pdf",
       "verifiedBy": "HKEX-auto"
+    },
+    "09941": {
+      "value": null,
+      "display": "NM（亏损）",
+      "fiscalYear": 2025,
+      "basis": "2025年度归母净亏损人民币6.106亿元（自动核验）",
+      "source": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1116/2026111600011.pdf",
+      "allotmentSource": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1123/2026112301691.pdf",
+      "verifiedBy": "HKEX-auto"
+    },
+    "01821": {
+      "value": null,
+      "display": "—（介绍上市）",
+      "fiscalYear": null,
+      "basis": "港交所正式上市文件确认以介绍方式上市，无最终发售价及配发结果，发行市盈率不适用",
+      "source": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1030/2026103000207.pdf",
+      "verifiedBy": "HKEX-auto"
     }
   }
 }

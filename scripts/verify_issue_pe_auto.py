@@ -9,6 +9,8 @@ from fetch_data import Listing, derive_issue_pe_record, hkex_active_stock_ids
 
 
 CASES = (
+    ("01821", "中旅港澳文旅控股有限公司", "2026-10-30", "2026-11-26", "—（介绍上市）"),
+    ("09941", "北京先通国际医药科技股份有限公司", "2026-11-16", "2026-11-24", "NM（亏损）"),
     ("09621", "远信储能", "2026-10-30", "2026-11-09", "22.3x"),
     ("06731", "本末科技", "2026-09-21", "2026-09-29", "NM（亏损）"),
     ("09607", "彤程新材", "2026-09-21", "2026-09-29", "46.2x"),
@@ -27,8 +29,8 @@ def main() -> None:
             prospectus_date=date.fromisoformat(prospectus_date),
             listing_date=date.fromisoformat(listing_date),
             sponsors="",
-            funds_hkd=1,
-            offer_price=1,
+            funds_hkd=0 if code == "01821" else 1,
+            offer_price=0 if code == "01821" else 1,
         )
         actual = derive_issue_pe_record(listing, stock_ids[code])["display"]
         if actual != expected:

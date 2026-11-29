@@ -19,8 +19,8 @@ function render(report) {
   $('weekly-listings').innerHTML=issuance.weekly.companies.length?issuance.weekly.companies.map(item=>`<tr>
     <td data-label="公司"><strong>${safe(item.shortName||item.name)}</strong><small class="company-full-name">${safe(item.name)} · ${item.code}</small></td>
     <td data-label="行业">${industry(item.industry)}</td>
-    <td data-label="上市日">${item.listedOn}</td><td data-label="发行价">HK$${item.offerPrice.toFixed(2)}</td><td data-label="发行市盈率">${safe(item.issuePeDisplay||'待核验')}</td><td data-label="募资额">${money(item.fundraisingHkd100m)}</td>
-    <td data-label="首日收市">HK$${item.firstDayClose.toFixed(2)}</td><td data-label="首日涨跌" class="${item.firstDayReturn>=0?'positive':'negative'}">${pct(item.firstDayReturn)}</td>
+    <td data-label="上市日">${item.listedOn}</td><td data-label="发行价">${item.offerPrice>0?'HK$'+item.offerPrice.toFixed(2):'—'}</td><td data-label="发行市盈率">${safe(item.issuePeDisplay||'待核验')}</td><td data-label="募资额">${item.offerPrice>0?money(item.fundraisingHkd100m):'—'}</td>
+    <td data-label="首日收市">HK$${item.firstDayClose.toFixed(2)}</td><td data-label="首日涨跌" class="${item.firstDayReturn==null?'':item.firstDayReturn>=0?'positive':'negative'}">${pct(item.firstDayReturn)}</td>
     <td data-label="保荐人" class="sponsor-cell">${safe(item.sponsors||'—')}</td></tr>`).join(''):'<tr><td colspan="9">本周无新上市公司</td></tr>';
   $('annual-funds').textContent=money(issuance.annual.fundraisingHkd100m);
   $('annual-count').textContent=`${issuance.annual.count}家`;
