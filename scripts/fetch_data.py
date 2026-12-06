@@ -316,15 +316,23 @@ def financial_tokens(text_value: str) -> list[float]:
     return result
 
 
-def latest_full_year_value(values: list[float]) -> float | None:
-    """Pick the third full-year column, tolerating PDF-split first values."""
-    large = [value for value in values if abs(value) >= 10_000]
-    if len(large) >= 5:
-        return large[2]
-    if len(large) == 4:
-        return large[1]
-    if len(large) >= 3:
-        return large[2]
+def latest_full_year_value(values: list[float], fiscal_year: int, preceding: list[str]) -> float | None:
+    """Read the fiscal-year column using the table's year header, not value size.
+
+    Small annual profits must not be dropped: doing so can shift the selected
+    column to a later interim period. Ambiguous rows are rejected.
+    """
+    for line in reversed(preceding[-80:]):
+        years = [int(year) for year in re.findall(r"\b20\d{2}\b", line)]
+        if len(years) < 3 or fiscal_year not in years:
+            continue
+        column = years.index(fiscal_year)
+        if len(values) == len(years):
+            return values[column]
+        # Some tables include a note number immediately before the periods.
+        if len(values) == len(years) + 1 and abs(values[0]) <= 100:
+            return values[column + 1]
+        return None
     return None
 
 
@@ -336,6 +344,7 @@ def extract_latest_full_year_profit(prospectus_url: str, fiscal_year: int) -> fl
         ("profit attributable to: shareholders of the company", False),
         ("profit attributable to shareholders of the company", False),
         ("profit attributable to owners of the parent", False),
+        ("profit attributable to: owners of the company", None),
         ("earnings (loss) for the purpose of basic and diluted earnings (loss) per share", None),
         ("earnings/(loss) for the purpose of basic and diluted earnings/(loss) per share attributable to owners", None),
         ("loss attributable to ordinary equity holders of the parent", True),
@@ -366,7 +375,7 @@ def extract_latest_full_year_profit(prospectus_url: str, fiscal_year: int) -> fl
             cut_positions = [tail_lower.index(stop) for stop in stop_markers if stop in tail_lower]
             if cut_positions:
                 tail = tail[:min(cut_positions)]
-            value = latest_full_year_value(financial_tokens(tail))
+            value = latest_full_year_value(financial_tokens(tail), fiscal_year, lines[max(0, index - 80):index])
             if value is None:
                 continue
             if force_loss is True:
@@ -381,7 +390,9 @@ def extract_latest_full_year_profit(prospectus_url: str, fiscal_year: int) -> fl
         match = re.search(r"(profit|loss) for the year/period", line, re.I)
         if not match:
             continue
-        value = latest_full_year_value(financial_tokens(" ".join(lines[index:index + 2])))
+        value = latest_full_year_value(
+            financial_tokens(" ".join(lines[index:index + 2])), fiscal_year, lines[max(0, index - 80):index]
+        )
         if value is not None:
             return -abs(value) if match.group(1).lower() == "loss" else value
     raise RuntimeError(f"Unable to extract {fiscal_year} attributable profit/loss from {prospectus_url}")
@@ -453,7 +464,7 @@ def derive_issue_pe_record(listing: Listing, stock_id: str) -> dict[str, Any]:
         "display": f"{issue_pe:.1f}x",
         "fiscalYear": fiscal_year,
         "basis": (
-            f"按{fiscal_year}年度归母净利润人民币{profit_thousand / 100000:.3f}亿元、"
+            f"按{fiscal_year}年度归母净利润人民币{profit_thousand / 100000:.5f}亿元、"
             f"最终发售价HK${offer_price:.2f}、招股章程汇率HK$1=RMB{exchange_rate:.5f}及"
             f"发行后{issued_shares:,}股自动计算"
         ),
