@@ -24,6 +24,7 @@ import sys
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode, urljoin, urlparse
@@ -131,6 +132,8 @@ def source(url: str, label: str, used_for: str, as_of: str | None = None) -> dic
 
 
 SHORT_NAME_BY_CODE = {
+    "02437": "坦博尔", "07682": "保济元和", "06800": "晶存科技",
+    "06810": "商米科技-W", "02272": "科拓通讯",
     "01821": "中旅港澳文旅", "09941": "先通医药-B",
     "09621": "远信储能", "07672": "芯德半导体", "09917": "登临科技-P",
     "02206": "新荷花", "02065": "珠海一微-P", "02681": "宏芯宇",
@@ -140,6 +143,9 @@ SHORT_NAME_BY_CODE = {
     "02526": "德适-B", "06658": "溜溜梅",
 }
 INDUSTRY_BY_NAME = {
+    "富特科技": "车载电源", "曦华科技": "端侧AI芯片",
+    "精实测控": "智能测控装备", "芯天下": "存储芯片",
+    "博安通物联": "物联网通信",
     "四方精创": "金融科技",
     "景旺电子": "PCB电子",
     "涛涛车业": "汽车出行",
@@ -148,6 +154,8 @@ INDUSTRY_BY_NAME = {
     "翱捷科技": "半导体",
 }
 INDUSTRY_BY_CODE = {
+    "02437": "户外服饰", "07682": "中医药", "06800": "嵌入式存储",
+    "06810": "商用智能设备", "02272": "智慧停车",
     "01821": "文旅消费", "09941": "放射性药物",
     "09621": "新能源", "07672": "半导体", "09917": "半导体",
     "02206": "医疗健康", "02065": "机器人", "02681": "半导体",
@@ -192,17 +200,20 @@ def short_company_name(code: str, company: str) -> str:
     return cleaned or company
 
 
-def read_chinese_listing_names(year: int, as_of: date) -> dict[str, str]:
+def read_chinese_listing_names(year: int, as_of: date) -> dict[str, tuple[str, str]]:
     payload = fetch(HKEX_NLR_CHI.format(year=year))
     if not payload.startswith(b"PK"):
         raise RuntimeError("HKEX Chinese new listing report did not return a valid XLSX file")
     ws = load_workbook(io.BytesIO(payload), read_only=True, data_only=True).active
-    names: dict[str, str] = {}
+    names: dict[str, tuple[str, str]] = {}
     for row in ws.iter_rows(min_row=3, values_only=True):
-        ordinal, code, name, _, listed, *_ = row
+        ordinal, code, name, _, listed, sponsors, *_ = row
         listed_on = parse_ddmmyyyy(listed)
         if ordinal is not None and code not in (None, '"') and listed_on and listed_on <= as_of:
-            names[str(code).strip().zfill(5)] = TO_SIMPLIFIED.convert(re.sub(r"\s+", " ", str(name or "")).strip())
+            names[str(code).strip().zfill(5)] = (
+                TO_SIMPLIFIED.convert(re.sub(r"\s+", " ", str(name or "")).strip()),
+                TO_SIMPLIFIED.convert(re.sub(r"\s+", " ", str(sponsors or "")).strip()),
+            )
     return names
 
 @dataclass
@@ -299,7 +310,8 @@ def discover_listing_documents(listing: Listing, stock_id: str) -> tuple[str, st
 
 def normalized_pdf_lines(url: str) -> list[str]:
     text_value = pdf_text(url)
-    cleaned = re.sub(r"/H\d+", " ", text_value)
+    # The dotted leader can be glued to the first digit of a financial row.
+    cleaned = re.sub(r"/H\d+", " ", text_value.replace("/H1118", " "))
     return [re.sub(r"\s+", " ", line).strip() for line in cleaned.splitlines() if line.strip()]
 
 
@@ -334,6 +346,54 @@ def latest_full_year_value(values: list[float], fiscal_year: int, preceding: lis
             return values[column + 1]
         return None
     return None
+
+
+def statement_earnings(prospectus_url: str, prospectus_date: date) -> tuple[date, str, float] | None:
+    """Resolve annual and interim columns from the consolidated profit statement."""
+    lines = normalized_pdf_lines(prospectus_url)
+    matches = set()
+    for i, line in enumerate(lines):
+        if not re.fullmatch(r"(?:Profit )?Attributable to:", line, re.I):
+            continue
+        # A bare attribution also appears below total comprehensive income.
+        if not line.lower().startswith("profit") and not re.match(r"Profit for the year/period\b", lines[i-1], re.I):
+            continue
+        owner = re.match(
+            r"(?:Equity shareholders of the Company|Owners of the parent)\s*[. ]*"
+            r"((?:\(?[\d,]+\)?\s+){4}\(?[\d,]+\)?)(?=\s|$)",
+            " ".join(lines[i+1:i+4]), re.I,
+        )
+        if not owner:
+            continue
+        for j in range(i-1, max(0, i-65), -1):
+            years = [int(y) for y in re.findall(r"\b20\d{2}\b", lines[j])]
+            if len(years) != 5:
+                continue
+            units = re.findall(r"(HK\$|RMB)[’']000", lines[j+1])
+            if len(units) != 5 or len(set(units)) != 1 or "%" in lines[j+1]:
+                break
+            header = " ".join(lines[max(0, j-4):j])
+            end = re.search(r"Y\s*ear ended (31 December|December 31|March 31|31 March)\b", header, re.I)
+            if not end or not re.search(r"months ended", header, re.I):
+                break
+            if years[:3] != [years[2]-2, years[2]-1, years[2]] or years[4] != years[3]+1:
+                raise RuntimeError(f"Ambiguous annual columns in {prospectus_url}")
+            fiscal_end = date(years[2], 3 if "march" in end[1].lower() else 12, 31)
+            if fiscal_end > prospectus_date or (prospectus_date - fiscal_end).days > 366:
+                raise RuntimeError(f"Stale fiscal year in {prospectus_url}: {fiscal_end}")
+            profit = financial_tokens(owner[1])[2]
+            block = " ".join(lines[i+1:i+6])
+            minority = re.search(r"Non-controlling interests[. ]+((?:\(?[\d,]+\)?\s+){4}\(?[\d,]+\)?)", block, re.I)
+            if minority:
+                total = re.search(r"Profit for the year/period[. ]+((?:\(?[\d,]+\)?\s+){4}\(?[\d,]+\)?)",
+                                  lines[i-1] + " " + block, re.I)
+                if not total or financial_tokens(total[1])[2] != profit + financial_tokens(minority[1])[2]:
+                    raise RuntimeError(f"Profit attribution does not reconcile in {prospectus_url}")
+            matches.add((fiscal_end, units[0], profit))
+            break
+    if len(matches) > 1:
+        raise RuntimeError(f"Conflicting annual earnings in {prospectus_url}: {matches}")
+    return next(iter(matches), None)
 
 
 def extract_latest_full_year_profit(prospectus_url: str, fiscal_year: int) -> float:
@@ -401,7 +461,10 @@ def extract_latest_full_year_profit(prospectus_url: str, fiscal_year: int) -> fl
 def extract_offer_terms(allotment_url: str) -> tuple[float, int]:
     text_value = " ".join(normalized_pdf_lines(allotment_url))
     price_match = re.search(r"Final Offer Price\s*:?\s*HK\$\s*([\d,.]+)", text_value, re.I)
-    shares_match = re.search(r"Number of issued [Ss]hares upon Listing.*?([\d,]{6,})\s*(?:Shares)?", text_value, re.I)
+    shares_match = re.search(
+        r"(?:Number|No\.) of issued Shares upon Listing\*?\s*"
+        r"(?:\(?before exercise of the Over-allotment Option\)?\s*)?([\d,]{6,})", text_value, re.I,
+    )
     if not price_match or not shares_match:
         raise RuntimeError(f"Unable to extract final offer price/issued shares from {allotment_url}")
     return float(price_match.group(1).replace(",", "")), int(shares_match.group(1).replace(",", ""))
@@ -441,21 +504,43 @@ def derive_issue_pe_record(listing: Listing, stock_id: str) -> dict[str, Any]:
             "source": prospectus_url,
             "verifiedBy": "HKEX-auto",
         }
-    fiscal_year = listing.listing_date.year - 1
-    profit_thousand = extract_latest_full_year_profit(prospectus_url, fiscal_year)
+    statement = statement_earnings(prospectus_url, listing.prospectus_date)
+    if statement:
+        fiscal_end, currency, profit_thousand = statement
+        fiscal_year = fiscal_end.year
+    else:
+        fiscal_year = listing.listing_date.year - 1
+        currency = "RMB"
+        profit_thousand = extract_latest_full_year_profit(prospectus_url, fiscal_year)
     if profit_thousand <= 0:
         return {
             "value": None,
             "display": "NM（亏损）",
             "fiscalYear": fiscal_year,
-            "basis": f"{fiscal_year}年度归母净亏损人民币{abs(profit_thousand) / 100000:.3f}亿元（自动核验）",
+            "basis": f"{fiscal_year}年度归母净亏损{abs(profit_thousand) / 100000:.5f}亿{'港元' if currency == 'HK$' else '元人民币'}（自动核验）",
             "source": prospectus_url,
             "allotmentSource": allotment_url,
             "verifiedBy": "HKEX-auto",
         }
     offer_price, issued_shares = extract_offer_terms(allotment_url)
-    exchange_rate = extract_hkd_rmb_rate(prospectus_url)
-    earnings_per_share = profit_thousand * 1000 / issued_shares
+    if listing.offer_price > 0 and offer_price != listing.offer_price:
+        raise RuntimeError(f"HKEX final price disagrees with listing report for {listing.code}")
+    if currency == "HK$":
+        rate = re.search(r"RMB1\.00\s*:\s*HK\$(1\.\d+)", pdf_text(prospectus_url))
+        if not rate or not 1 <= float(rate[1]) <= 1.5:
+            raise RuntimeError(f"Cannot verify RMB/HKD conversion for {listing.code}")
+        exchange_rate = 1 / float(rate[1])
+        profit_rmb = profit_thousand * 1000 * exchange_rate
+        basis = (f"截至{fiscal_end}财年归母净利润{profit_thousand / 10:,.1f}万港元、"
+                 f"最终发售价HK${offer_price:.2f}，两者均按招股章程RMB1=HK${rate[1]}折算人民币，"
+                 f"发行后{issued_shares:,}股")
+    else:
+        exchange_rate = extract_hkd_rmb_rate(prospectus_url)
+        profit_rmb = profit_thousand * 1000
+        basis = (f"按{fiscal_year}年度归母净利润人民币{profit_thousand / 100000:.5f}亿元、"
+                 f"最终发售价HK${offer_price:.2f}、招股章程汇率HK$1=RMB{exchange_rate:.5f}及"
+                 f"发行后{issued_shares:,}股自动计算")
+    earnings_per_share = profit_rmb / issued_shares
     issue_pe = round(offer_price * exchange_rate / earnings_per_share, 1)
     if not 0 < issue_pe < 1000:
         raise RuntimeError(f"Implausible issue P/E {issue_pe} for {listing.code}")
@@ -463,11 +548,7 @@ def derive_issue_pe_record(listing: Listing, stock_id: str) -> dict[str, Any]:
         "value": issue_pe,
         "display": f"{issue_pe:.1f}x",
         "fiscalYear": fiscal_year,
-        "basis": (
-            f"按{fiscal_year}年度归母净利润人民币{profit_thousand / 100000:.5f}亿元、"
-            f"最终发售价HK${offer_price:.2f}、招股章程汇率HK$1=RMB{exchange_rate:.5f}及"
-            f"发行后{issued_shares:,}股自动计算"
-        ),
+        "basis": basis,
         "source": prospectus_url,
         "allotmentSource": allotment_url,
         "verifiedBy": "HKEX-auto",
@@ -490,6 +571,31 @@ def ensure_issue_pe_records(weekly_listings: list[Listing]) -> dict[str, Any]:
         records[listing.code] = derive_issue_pe_record(listing, stock_id)
     write_issue_pe_records(payload)
     return records
+
+
+def subsequent_listings(snapshot_date: date, as_of: date) -> list[Listing]:
+    """Fill the gap after the last NLR row from verified HKEX allotment announcements."""
+    results = []
+    for entry in json.loads((DATA_DIR / "listing_supplements.json").read_text(encoding="utf-8")):
+        listed = date.fromisoformat(entry["listedOn"])
+        if not snapshot_date < listed <= as_of:
+            continue
+        url = entry["allotmentSource"]
+        announcement = " ".join(normalized_pdf_lines(url))
+        price, _ = extract_offer_terms(url)
+        code = re.search(r"Stock code\s+(\d+)\s+Stock short name", announcement, re.I)
+        start = re.search(r"Dealings commencement date ([A-Za-z]+ \d+, \d{4})", announcement)
+        count = re.search(r"Offer Shares and Share Capital Number of Offer Shares ([\d,]+)", announcement)
+        gross = re.search(r"Gross proceeds \(Note\) HK\$([\d,.]+) million", announcement)
+        if not (code and code[1].zfill(5) == entry["code"] and start and
+                datetime.strptime(start[1], "%B %d, %Y").date() == listed and count and gross):
+            raise RuntimeError(f"Cannot verify listing details in {url}")
+        funds = int(count[1].replace(",", "")) * price
+        if round(funds / 1_000_000, 2) != float(gross[1].replace(",", "")):
+            raise RuntimeError(f"Gross proceeds do not match final allotment in {url}")
+        results.append(Listing(entry["code"], entry["name"], date.fromisoformat(entry["prospectusDate"]),
+                               listed, entry["sponsors"], funds, price))
+    return results
 
 
 def read_hkex_listings(year: int, as_of: date) -> tuple[list[Listing], str]:
@@ -517,12 +623,14 @@ def read_hkex_listings(year: int, as_of: date) -> tuple[list[Listing], str]:
             if not listing_date or not prospectus_date or listing_date > as_of:
                 current = None
                 continue
+            stock_code = str(code).strip().zfill(5)
+            cn_name, cn_sponsors = chinese_names.get(stock_code, ("", ""))
             current = Listing(
-                code=str(code).strip().zfill(5),
-                name=chinese_names.get(str(code).strip().zfill(5), re.sub(r"\s+", " ", str(name or "")).strip()),
+                code=stock_code,
+                name=cn_name or re.sub(r"\s+", " ", str(name or "")).strip(),
                 prospectus_date=prospectus_date,
                 listing_date=listing_date,
-                sponsors=str(sponsors or ""),
+                sponsors=cn_sponsors or str(sponsors or ""),
                 funds_hkd=as_float(funds),
                 offer_price=as_float(price),
             )
@@ -531,6 +639,10 @@ def read_hkex_listings(year: int, as_of: date) -> tuple[list[Listing], str]:
             current.funds_hkd += as_float(funds)
     if not listings:
         raise RuntimeError("HKEX new listing report contained no listings")
+    extras = subsequent_listings(snapshot_date, as_of)
+    if extras:
+        listings.extend(extras)
+        report_label = report_label.strip() + " + HKEX allotments: " + ", ".join(x.code for x in extras)
     codes = [x.code for x in listings]
     if len(codes) != len(set(codes)):
         raise RuntimeError("HKEX new listing report produced duplicate stock codes")
@@ -598,6 +710,7 @@ def parse_market_highlights(text: str) -> dict[str, Any]:
     }
 
 
+@lru_cache(maxsize=4)
 def pdf_text(url: str) -> str:
     payload = fetch(url, timeout=60, attempts=3)
     if not payload.startswith(b"%PDF"):
@@ -989,12 +1102,24 @@ def build_report(as_of: date) -> dict[str, Any]:
         sentiment_label = "分化"
     weekly_up = sum(1 for value in weekly_return_values if value > 0)
     weekly_down = sum(1 for value in weekly_return_values if value < 0)
+    weekly_flat = len(weekly_return_values) - weekly_up - weekly_down
     hsi_direction = "涨" if hsi_weekly_return >= 0 else "跌"
     turnover_direction = "增加" if turnover_weekly_change >= 0 else "回落"
-    window_summary = (
-        f"恒指周{hsi_direction}{abs(hsi_weekly_return) * 100:.1f}%，成交额{turnover_direction}{abs(turnover_weekly_change) * 100:.1f}%；"
-        f"{len(weekly_return_values)}只新股首日{weekly_up}涨{weekly_down}跌，申请版本{len(pipeline['weeklyApplicationProofs'])}宗、上市{len(weekly_public)}宗"
-    )
+    market_move = f"恒指周{hsi_direction}{abs(hsi_weekly_return) * 100:.1f}%"
+    priced = [x for x in weekly_public if x["firstDayReturn"] is not None]
+    if 1 <= len(priced) <= 3:
+        moves = []
+        single_riser = len(priced) > 1 and weekly_up == 1
+        for item in sorted(priced, key=lambda x: x["firstDayReturn"], reverse=True):
+            change = item["firstDayReturn"]
+            move = "平收" if change == 0 else f"{'上涨' if change > 0 else '跌'}{abs(change):.1%}"
+            sector = f"（{item['industry']}）" if item.get("industry") not in (None, "", "其他") else ""
+            moves.append(item["shortName"] + sector + move)
+        window_summary = ("新股首日仅" if single_riser else "新股首日") + "，".join(moves)
+    else:
+        summary = f"{weekly_up}涨{weekly_flat}平{weekly_down}跌" if priced else "无定价新股上市"
+        window_summary = (f"{market_move}，周五成交额{turnover_direction}{abs(turnover_weekly_change):.1%}，"
+                          f"新股首日{summary}" if priced else f"{market_move}，本周{summary}")
     top_performers = [item for _, item in sorted(returns, key=lambda x: x[0], reverse=True)[:5]]
     latest_return_values = [x[0] for x in returns]
     report = {

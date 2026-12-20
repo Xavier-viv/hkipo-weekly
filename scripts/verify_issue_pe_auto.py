@@ -9,6 +9,9 @@ from fetch_data import Listing, derive_issue_pe_record, hkex_active_stock_ids
 
 
 CASES = (
+    ("02437", "坦博尔", "2026-12-07", "2026-12-15", "9.4x"),
+    ("07682", "保济元和", "2026-12-08", "2026-12-16", "10.7x"),
+    ("06800", "晶存科技", "2026-12-10", "2026-12-18", "22.7x"),
     ("03275", "常州微亿智造科技股份有限公司", "2026-11-23", "2026-12-04", "760.3x"),
     ("01821", "中旅港澳文旅控股有限公司", "2026-10-30", "2026-11-26", "—（介绍上市）"),
     ("09941", "北京先通国际医药科技股份有限公司", "2026-11-16", "2026-11-24", "NM（亏损）"),
@@ -31,9 +34,12 @@ def main() -> None:
             listing_date=date.fromisoformat(listing_date),
             sponsors="",
             funds_hkd=0 if code == "01821" else 1,
-            offer_price=0 if code == "01821" else 1,
+            offer_price={"02437": 11.00, "07682": 1.32, "06800": 218.00}.get(code, 0),
         )
-        actual = derive_issue_pe_record(listing, stock_ids[code])["display"]
+        record = derive_issue_pe_record(listing, stock_ids[code])
+        actual = record["display"]
+        if code == "07682" and (record["fiscalYear"] != 2026 or "7,122.8万港元" not in record["basis"]):
+            raise RuntimeError("07682: expected FY March 2026 profit attributable to owners in HKD")
         if actual != expected:
             raise RuntimeError(f"{code}: expected {expected}, got {actual}")
         print(f"{code}: {actual}")

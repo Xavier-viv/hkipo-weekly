@@ -51,7 +51,7 @@ def f(size: int, bold: bool = False):
 def pct(value, digits=1):
     if value is None:
         return "—"
-    return f"{'+' if value >= 0 else ''}{value * 100:.{digits}f}%"
+    return f"{'+' if value > 0 else ''}{value * 100:.{digits}f}%"
 
 
 def money(value):
@@ -106,17 +106,17 @@ def generate(report, site_url, output):
     rr(draw, (48, 178, 770, 292), 0, C["cream"])
     text(draw, (72, 235), "审核动态周报", 72, "#711322", True, "lm")
     period = f"{short_date(report['meta']['weekStart'])}—{short_date(report['meta']['weekEnd'])}"
-    text(draw, (68, 346), period, 38, C["white"], True)
-    text(draw, (360, 345), f"数据截至 {report['meta']['asOf']}", 20, "#efd6db")
+    text(draw, (68, 338), period, 38, C["white"], True, "lm")
+    text(draw, (360, 338), f"数据截至 {report['meta']['asOf']}", 20, "#efd6db", anchor="lm")
     draw.line((68, 382, 1012, 382), fill="#b96976", width=1)
     weekly = report["issuance"]["weekly"]
     headline = f"本周 {weekly['count']} 家上市   {len(report['hkex']['weeklyPhips'])} 宗通过聆讯"
-    text(draw, (68, 440), headline, 24, C["white"], True)
-    qr = qrcode.make(site_url).convert("RGB").resize((96, 96))
-    rr(draw, (852, 388, 1006, 506), 18, C["cream2"])
-    rr(draw, (860, 396, 998, 498), 12, C["white"])
-    image.paste(qr, (881, 399))
-    text(draw, (929, 503), "扫描打开本站", 10, C["ruby"], True, "ma")
+    text(draw, (68, 451), headline, 24, C["white"], True, "lm")
+    qr = qrcode.make(site_url, box_size=3, border=4).convert("RGB")
+    if qr.width > 130:
+        raise RuntimeError("Site URL is too long for the poster QR panel")
+    image.paste(qr, (1012 - qr.width, 451 - qr.height // 2))
+    text(draw, (990 - qr.width, 451), "扫码查看周报", 17, C["white"], True, "rm")
 
     y = 570
     def section(index, title_value, subtitle):
@@ -135,20 +135,24 @@ def generate(report, site_url, output):
     for label, x in zip(("公司", "行业", "募资额", "发行市盈率", "首日涨跌", "保荐人"), (84, 315, 430, 555, 665, 775)):
         text(draw, (x, y + 72), label, 13, C["muted"], True)
     for idx, item in enumerate(weekly["companies"]):
-        yy = y + 112 + idx * 50
+        yy = y + 114 + idx * 50
         if idx % 2 == 0:
-            rr(draw, (72, yy - 28, 1008, yy + 14), 10, "#fffbfb")
-        fit_text(draw, item.get("shortName") or item["name"], (84, yy - 15, 295, yy + 15), 14, bold=True, max_lines=1)
-        text(draw, (315, yy), item.get("industry", "其他"), 12, C["ruby"], True)
-        text(draw, (430, yy), money(item["fundraisingHkd100m"]) if item["offerPrice"] > 0 else "—", 14, bold=True)
-        text(draw, (555, yy), item.get("issuePeDisplay") or "待核验", 14, C["ruby"], True)
+            rr(draw, (72, yy - 21, 1008, yy + 21), 10, "#fffbfb")
+        fit_text(draw, item.get("shortName") or item["name"], (84, yy - 10, 295, yy + 15), 15, bold=True, max_lines=1)
+        text(draw, (315, yy), item.get("industry", "其他"), 13, C["ruby"], True, "lm")
+        text(draw, (430, yy), money(item["fundraisingHkd100m"]) if item["offerPrice"] > 0 else "—", 15, bold=True, anchor="lm")
+        text(draw, (555, yy), item["issuePeDisplay"], 16, C["ruby"], True, "lm")
         return_value = item["firstDayReturn"]
-        return_color = C["muted"] if return_value is None else C["red"] if return_value >= 0 else C["green"]
-        text(draw, (665, yy), pct(return_value), 15, return_color, True)
-        fit_text(draw, item.get("sponsors") or "—", (775, yy - 15, 990, yy + 15), 11, C["muted"], max_lines=1)
+        return_color = C["muted"] if not return_value else C["red"] if return_value > 0 else C["green"]
+        text(draw, (665, yy), pct(return_value), 15, return_color, True, "lm")
+        sponsors = (item.get("sponsors") or "—").split(" / ")
+        if len(sponsors) <= 2 and all(f(12).getlength(s) <= 215 for s in sponsors):
+            draw.multiline_text((775, yy), "\n".join(sponsors), font=f(12), fill=C["muted"], spacing=2, anchor="lm")
+        else:
+            fit_text(draw, " / ".join(sponsors), (775, yy - 15, 990, yy + 15), 11, C["muted"], max_lines=2, spacing=2)
     y += listing_table_height + 30
     rr(draw, (58, y, 1022, y + 205), 24, C["white"], C["line"])
-    text(draw, (84, y + 38), "年内概览", 20, C["ruby"], True)
+    text(draw, (84, y + 18), "年内概览", 20, C["ruby"], True)
     rr(draw, (84, y + 60, 362, y + 164), 16, C["ruby"])
     text(draw, (106, y + 73), "累计募资", 15, "#f0c9cf", anchor="lt")
     text(draw, (106, y + 105), money(report["issuance"]["annual"]["fundraisingHkd100m"]), 25, C["white"], True, "lt")
@@ -156,15 +160,16 @@ def generate(report, site_url, output):
     text(draw, (404, y + 73), "IPO / 介绍上市", 14, C["muted"], anchor="lt")
     text(draw, (404, y + 102), f"{report['issuance']['annual']['count']}家", 30, C["ruby"], True, "lt")
     rr(draw, (622, y + 60, 998, y + 185), 16, "#fafbfc", C["line"])
-    text(draw, (644, y + 88), "年内涨幅前五", 14, C["muted"], True)
+    text(draw, (644, y + 69), "年内涨幅前五", 14, C["muted"], True)
     for idx, item in enumerate(report["issuance"]["annual"]["topPerformers"][:5]):
-        text(draw, (644, y + 111 + idx * 16), f"{idx + 1}  {(item.get('shortName') or item['name'])[:16]} · {item.get('industry', '其他')}", 11, bold=True)
-        text(draw, (980, y + 111 + idx * 16), pct(item["latestReturn"]), 11, C["ruby"], True, "ra")
+        text(draw, (644, y + 93 + idx * 17), f"{idx + 1}  {(item.get('shortName') or item['name'])[:16]} · {item.get('industry', '其他')}", 12, bold=True)
+        text(draw, (980, y + 93 + idx * 17), pct(item["latestReturn"]), 12, C["ruby"], True, "ra")
     y += 240
 
     section("02", "联交所审核动态", "主板＋GEM工作量及本周文件节点")
     rr(draw, (58, y, 508, y + 350), 24, C["white"], C["line"])
     text(draw, (84, y + 40), "主板＋GEM审核工作量", 18, C["ruby"], True)
+    text(draw, (480, y + 43), "截至 " + report["hkex"]["officialWorkload"]["asOf"], 14, C["muted"], anchor="ra")
     text(draw, (280, y + 175), report["hkex"]["officialWorkload"]["underProcessing"], 58, C["blue"], True, "mm")
     text(draw, (280, y + 215), "宗处理中", 15, C["muted"], True, "mm")
     text(draw, (90, y + 278), f"公开有效申请 {report['hkex']['activeCount']}宗", 15, C["blue"], True)
@@ -175,9 +180,14 @@ def generate(report, site_url, output):
         (y + 180, len(report["hkex"]["weeklyApplicationProofs"]), "本周申请版本", report["hkex"]["weeklyApplicationProofs"]),
     ):
         rr(draw, (530, box_y, 1022, box_y + 160), 24, C["white"], C["line"])
-        text(draw, (562, box_y + 92), number, 50, C["ruby"], True)
-        text(draw, (636, box_y + 52), title_value, 19, C["ruby"], True)
-        fit_text(draw, " · ".join(f"{x['company']}（{x.get('industry', '其他')}）" for x in records) or "暂无", (636, box_y + 77, 990, box_y + 145), 14, bold=True, max_lines=3)
+        text(draw, (562, box_y + 80), number, 50, C["ruby"], True, "lm")
+        text(draw, (636, box_y + 24), title_value, 19, C["ruby"], True)
+        names = [f"{x['company']}（{x.get('industry', '其他')}）" for x in records]
+        if 1 <= len(names) <= 3 and all(f(14, True).getlength(s) <= 354 for s in names):
+            for i, name in enumerate(names):
+                text(draw, (636, box_y + 60 + 25 * i), name, 14, bold=True)
+        else:
+            fit_text(draw, " · ".join(names) or "暂无", (636, box_y + 60, 990, box_y + 145), 14, bold=True, max_lines=4)
     y += 410
 
     section("03", "中国证监会备案进度", "最新备案情况表时点数据")
@@ -195,10 +205,10 @@ def generate(report, site_url, output):
     maximum = max([v for _, v in entries] or [1])
     for idx, (label, value) in enumerate(entries):
         yy = y + 105 + idx * 76
-        text(draw, (84, yy), label, 16, bold=True)
+        text(draw, (84, yy - 7), label, 16, bold=True, anchor="lm")
         rr(draw, (190, yy - 19, 470, yy + 5), 12, "#f0e5e7")
         rr(draw, (190, yy - 19, 190 + 280 * value / maximum, yy + 5), 12, C["ruby"])
-        text(draw, (526, yy), f"{value}项", 16, C["ruby"], True, "ra")
+        text(draw, (535, yy - 7), f"{value}项", 16, C["ruby"], True, "rm")
     rr(draw, (580, y, 1022, y + 430), 24, C["white"], C["line"])
     text(draw, (606, y + 42), "本周新增已接收", 20, C["ruby"], True)
     text(draw, (996, y + 42), f"{len(report['csrc']['weeklyNewReceived'])}项", 17, C["ruby"], True, "ra")
@@ -215,12 +225,12 @@ def generate(report, site_url, output):
     sentiment = decision["sentiment"]
     congestion = decision["congestion"]
     rr(draw, (58, y, 1022, y + 82), 18, C["ruby"])
-    text(draw, (82, y + 29), "本周窗口变化", 13, "#efcbd1", True)
-    fit_text(draw, decision["windowSummary"], (82, y + 43, 980, y + 76), 18, C["white"], True, max_lines=1)
+    text(draw, (82, y + 11), "本周窗口变化", 13, "#efcbd1", True)
+    fit_text(draw, decision["windowSummary"], (82, y + 34, 998, y + 80), 18, C["white"], True, max_lines=2, spacing=1)
     cards = [
         ("申报拥挤度", f"{congestion['underProcessing']}宗 · {congestion['label']}", f"公开{congestion['publicVisible']}宗 · 年内新申请/上市{congestion['newApplicationToListingRatio']:.1f}x · {congestion['medianApplicationToHearingBundleDays']}天"),
         ("二级市场", f"恒指 {pct(market['hsiWeeklyReturn'])}", f"国企指数{pct(market['hsceiWeeklyReturn'])} · 周五成交额环比{pct(market['turnoverWeeklyChange'])}"),
-        ("估值水平", f"可选消费 {valuation['consumerDiscretionaryPe']:.1f}x", f"恒指{valuation['hsiPe']:.1f}x · 恒科{valuation['hstechPe']:.1f}x"),
+        ("估值水平 · " + valuation["asOf"], f"可选消费 {valuation['consumerDiscretionaryPe']:.1f}x", f"恒指{valuation['hsiPe']:.1f}x · 恒科{valuation['hstechPe']:.1f}x"),
         ("市场情绪", f"新股中位数 {pct(sentiment['weeklyIpoMedianReturn'])}", (f"上涨比例{sentiment['weeklyIpoPositiveRatio']*100:.0f}% · 涨跌证券比{market['advanceDeclineRatio']:.2f}" if sentiment.get('weeklyIpoPositiveRatio') is not None else f"上涨比例— · 涨跌证券比{market['advanceDeclineRatio']:.2f}")),
     ]
     for idx, (label, value, detail) in enumerate(cards):
