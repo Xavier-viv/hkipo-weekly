@@ -1,0 +1,72 @@
+.listing-heading { align-items: center; gap: 10px; }
+.listing-heading h3 { margin-right: 0; }
+.listing-heading span { margin-right: auto; }
+#toggle-advisers {
+  padding: 7px 12px; color: var(--ruby); background: #fff;
+  border: 1px solid #e6cdd1; border-radius: 20px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 650;
+}
+#toggle-advisers::after {
+  content: ''; display: inline-block; vertical-align: middle; width: 6px; height: 6px;
+  border: solid currentColor; border-width: 0 1.6px 1.6px 0; margin: -4px 1px 0 9px;
+  transform: rotate(45deg);
+}
+#toggle-advisers[aria-expanded="true"]::after { margin-top: 2px; transform: rotate(225deg); }
+#toggle-advisers:hover { background: #fcf6f5; }
+.offerings th, .offerings td { padding: 14px 10px; }
+.offerings th:first-child, .offerings td:first-child { padding-left: 20px; }
+.offerings th:last-child, .offerings td:last-child { padding-right: 20px; }
+.offerings th:first-child { border-top-left-radius: 22px; }
+.offerings th:last-child { border-top-right-radius: 22px; }
+.offering td:first-child { white-space: normal; min-width: 140px; }
+.offerings .company-full-name {
+  display: block; white-space: normal; overflow: visible; line-height: 1.45;
+  overflow-wrap: anywhere; max-width: 260px; text-overflow: clip;
+}
+.offerings tbody:not(.compact) .offering td, .offerings tr:last-child td { border-bottom: 0; }
+.offerings .adviser-row td { padding: 0 18px 16px; white-space: normal; font-weight: 500; }
+.adviser-panel {
+  display: grid; grid-template-columns: 36% 1fr; align-items: center;
+  background: #faf7f5; border-radius: 12px; padding: 13px 16px;
+  font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;
+}
+.team-leads {
+  margin: 0; padding-right: 16px; display: grid; gap: 7px 14px;
+  grid-template-columns: max-content minmax(0,1fr);
+}
+.team-leads dd { margin: 0; }
+.team-leads dt, .law-head { font-weight: 700; color: var(--ruby); }
+.counsel { padding-left: 24px; border-left: 1px solid #e8dedb; }
+.law-line { display: grid; grid-template-columns: 40px 1fr 1fr; gap: 14px; }
+.law-line + .law-line { margin-top: 5px; }
+.law-line:not(.law-head) span:first-child { color: #646e7c; }
+.offerings .compact .adviser-row { display: none; }
+@media (max-width: 900px) {
+  #issuance .table-card { background: transparent; border: 0; box-shadow: none; }
+  #issuance .table-scroll { overflow: visible; }
+  .offerings, .offerings tbody { display: block; }
+  .offerings thead { display: none; }
+  .offerings .offering {
+    display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px 6px;
+    padding: 13px 14px; border-radius: 16px 16px 0 0; background: #fff;
+  }
+  .offerings tr.offering:not(:first-child) { margin-top: 10px; }
+  .offerings .compact .offering { border-radius: 16px; }
+  .offerings .offering td, .offerings .offering td:first-child, .offerings .offering td:last-child {
+    display: block; padding: 0; font-size: 13px; border: 0; min-width: 0;
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  .offerings .offering td::before { display: block; content: attr(data-label); color: #657184; font-size: 11px; font-weight: 500; margin-bottom: 2px; }
+  .offerings .offering td:first-child { grid-column: span 2; font-size: 16px; }
+  .offerings .offering td:nth-child(2) { justify-self: end; }
+  .offerings .offering td:nth-child(-n+2)::before { display: none; }
+  .offerings .company-full-name { font-size: 11px; margin-top: 3px; }
+  .offerings .adviser-row { display: block; border-radius: 0 0 16px 16px; background: #fff; }
+  .offerings .adviser-row td:first-child { display: block; border: 0; padding: 0 8px 8px; }
+  .adviser-panel { display: block; padding: 10px; font-size: 13px; line-height: 1.45; }
+  .team-leads { padding: 0; gap: 5px 12px; }
+  .counsel { margin-top: 9px; padding: 8px 0 0; border-left: 0; border-top: 1px solid #e8dedb; }
+  .law-line { grid-template-columns: 32px minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+  .law-line span { text-wrap: balance; }
+  #toggle-advisers { font-size: 12px; padding: 6px 10px; }
+}

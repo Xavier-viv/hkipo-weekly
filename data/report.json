@@ -116,7 +116,19 @@
           "firstDayClose": 313.0,
           "firstDayReturn": 0.4357798165137614,
           "firstDayTurnoverHkd": 284242163,
-          "latestClose": 313.0
+          "latestClose": 313.0,
+          "advisers": {
+            "issuerHK": "美迈斯律师事务所",
+            "issuerMainland": "上海市锦天城（深圳）律师事务所",
+            "sponsorHK": "中伦律师事务所有限法律责任合伙",
+            "sponsorMainland": "北京市君泽君（深圳）律师事务所",
+            "accountant": "毕马威会计师事务所",
+            "pdfPages": [
+              74,
+              75
+            ],
+            "source": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1210/2026121000034_c.pdf"
+          }
         },
         {
           "code": "7682.HK",
@@ -136,7 +148,20 @@
           "firstDayClose": 1.235,
           "firstDayReturn": -0.06439393939393934,
           "firstDayTurnoverHkd": 78289835,
-          "latestClose": 1.18
+          "latestClose": 1.18,
+          "advisers": {
+            "issuerHK": "诺顿罗氏香港",
+            "issuerCayman": "康德明律师事务所",
+            "sponsorHK": "何韦律师行",
+            "accountant": "毕马威会计师事务所",
+            "issuerMainland": "未单列",
+            "sponsorMainland": "未单列",
+            "pdfPages": [
+              70,
+              71
+            ],
+            "source": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1208/2026120800018_c.pdf"
+          }
         },
         {
           "code": "2437.HK",
@@ -156,7 +181,19 @@
           "firstDayClose": 11.0,
           "firstDayReturn": 0.0,
           "firstDayTurnoverHkd": 149252174,
-          "latestClose": 10.54
+          "latestClose": 10.54,
+          "advisers": {
+            "issuerHK": "凯易律师事务所",
+            "issuerMainland": "上海市锦天城律师事务所",
+            "sponsorHK": "竞天公诚律师事务所有限法律责任合伙",
+            "sponsorMainland": "通商律师事务所",
+            "accountant": "安永会计师事务所",
+            "pdfPages": [
+              77,
+              78
+            ],
+            "source": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1207/2026120700034_c.pdf"
+          }
         }
       ]
     }

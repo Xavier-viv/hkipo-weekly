@@ -7,6 +7,24 @@ const period = (a,b) => `${shortDate(a)}—${shortDate(b)}`;
 const safe = v => String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const industry = v => `<span class="industry-tag">${safe(v||'其他')}</span>`;
 
+function adviserRow(item) {
+  const team = item.advisers || {};
+  const firm = key => team[key] ? safe(team[key]) : '待核验';
+  const sponsors = (item.sponsors || '—').split(' / ').map(safe).join('<br>');
+  const law = (area, name) => `<div class="law-line"><span>${name}</span>
+    <span>${firm('issuer' + area)}</span><span>${area==='Cayman' && !team.sponsorCayman ? '—' : firm('sponsor' + area)}</span></div>`;
+  return `<tr class="adviser-row"><td colspan="8">
+    <div class="adviser-panel" role="group" aria-label="${safe(item.shortName || item.name)}的中介机构">
+      <dl class="team-leads"><dt>保荐人</dt><dd>${sponsors}</dd>
+        <dt>申报会计师</dt><dd>${firm('accountant')}</dd></dl>
+      <div class="counsel">
+        <div class="law-line law-head"><span>律师</span><span>发行人</span><span>保荐人及承销商</span></div>
+        ${law('HK','香港')}${law('Mainland','内地')}
+        ${team.issuerCayman || team.sponsorCayman ? law('Cayman','开曼') : ''}
+      </div>
+    </div></td></tr>`;
+}
+
 function renderEvents(target, items) {
   target.innerHTML = items.length ? items.map(item => `<span class="event-tag"><b>${safe(item.company)}</b>${industry(item.industry)}<small>${shortDate(item.date)} · ${safe(item.board)}</small></span>`).join('') : '<span class="empty-tag">本周暂无新增</span>';
 }
@@ -17,12 +35,20 @@ function render(report) {
   $('as-of').textContent=`数据截至 ${meta.asOf}`;
   $('weekly-totals').innerHTML=`<span>本周<strong>${issuance.weekly.count}</strong>上市</span><span><strong>${hkex.weeklyPhips.length}</strong>通过聆讯</span>`;
   $('weekly-listing-count').textContent=`${issuance.weekly.count}家`;
-  $('weekly-listings').innerHTML=issuance.weekly.companies.length?issuance.weekly.companies.map(item=>`<tr>
+  $('weekly-listings').innerHTML=issuance.weekly.companies.length?issuance.weekly.companies.map(item=>`<tr class="offering">
     <td data-label="公司"><strong>${safe(item.shortName||item.name)}</strong><small class="company-full-name">${safe(item.name)} · ${item.code}</small></td>
     <td data-label="行业">${industry(item.industry)}</td>
     <td data-label="上市日">${item.listedOn}</td><td data-label="发行价">${item.offerPrice>0?sharePrice(item.offerPrice):'—'}</td><td data-label="发行市盈率">${safe(item.issuePeDisplay||'待核验')}</td><td data-label="募资额">${item.offerPrice>0?money(item.fundraisingHkd100m):'—'}</td>
     <td data-label="首日收市">${sharePrice(item.firstDayClose)}</td><td data-label="首日涨跌" class="${!item.firstDayReturn?'':item.firstDayReturn>0?'positive':'negative'}">${pct(item.firstDayReturn)}</td>
-    <td data-label="保荐人" class="sponsor-cell">${safe(item.sponsors||'—')}</td></tr>`).join(''):'<tr><td colspan="9">本周无新上市公司</td></tr>';
+    </tr>${adviserRow(item)}`).join(''):'<tr><td colspan="8">本周无新上市公司</td></tr>';
+  const toggle = $('toggle-advisers');
+  toggle.hidden = !issuance.weekly.companies.length;
+  toggle.onclick = () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? '收起中介机构' : '展开中介机构';
+    $('weekly-listings').classList.toggle('compact', !open);
+  };
   $('annual-funds').textContent=money(issuance.annual.fundraisingHkd100m);
   $('annual-count').textContent=`${issuance.annual.count}家`;
   $('return-universe').textContent=`${issuance.annual.returnUniverse}家`;

@@ -96,8 +96,55 @@ def vertical_gradient(image, top, bottom, y1, y2):
         ImageDraw.Draw(image).line((0, y, W, y), fill=color)
 
 
+def adviser_layout(item):
+    """Calculate the actual row height before drawing. Keep complete legal names."""
+    team = item.get("advisers") or {}
+    labels = []
+    font = f(14)
+
+    def lines(value, width):
+        parts = []
+        for name in value.split(" / "):
+            line = ""
+            for char in name:
+                if line and font.getlength(line + char) > width:
+                    parts.append(line)
+                    line = ""
+                line += char
+            parts.append(line)
+        return parts
+
+    left = 14
+    for title, value in (("保荐人", item.get("sponsors") or "—"), ("申报会计师", team.get("accountant", "待核验"))):
+        labels.append((92, left, title, True))
+        for line in lines(value, 245):
+            labels.append((176, left, line, False))
+            left += 21
+        left += 5
+
+    for x, title in ((456, "律师"), (506, "发行人"), (760, "保荐人及承销商")):
+        labels.append((x, 14, title, True))
+    right = 40
+    for key, title in (("HK", "香港"), ("Mainland", "内地"), ("Cayman", "开曼")):
+        if key == "Cayman" and not (team.get("issuerCayman") or team.get("sponsorCayman")):
+            continue
+        labels.append((456, right, title, False))
+        row_count = 1
+        for side, x in (("issuer", 506), ("sponsor", 760)):
+            value = team.get(side + key, "—" if key == "Cayman" else "待核验")
+            names = lines(value, 238)
+            row_count = max(row_count, len(names))
+            for j, line in enumerate(names):
+                labels.append((x, right + j * 21, line, False))
+        right += row_count * 21 + 4
+    return max(left, right) + 6, labels
+
+
 def generate(report, site_url, output):
-    image = Image.new("RGB", (W, H), C["ivory"])
+    weekly = report["issuance"]["weekly"]
+    teams = [adviser_layout(item) for item in weekly["companies"]]
+    listing_table_height = max(170, 110 + sum(60 + height for height, _ in teams))
+    image = Image.new("RGB", (W, H + listing_table_height), C["ivory"])
     draw = ImageDraw.Draw(image)
     vertical_gradient(image, C["burgundy"], C["red"], 0, 520)
     draw.ellipse((760, -320, 1280, 200), outline="#a85c68", width=2)
@@ -109,7 +156,6 @@ def generate(report, site_url, output):
     text(draw, (68, 338), period, 38, C["white"], True, "lm")
     text(draw, (360, 338), f"数据截至 {report['meta']['asOf']}", 20, "#efd6db", anchor="lm")
     draw.line((68, 382, 1012, 382), fill="#b96976", width=1)
-    weekly = report["issuance"]["weekly"]
     headline = f"本周 {weekly['count']} 家上市   {len(report['hkex']['weeklyPhips'])} 宗通过聆讯"
     text(draw, (68, 451), headline, 24, C["white"], True, "lm")
     qr = qrcode.make(site_url, box_size=3, border=4).convert("RGB")
@@ -128,28 +174,29 @@ def generate(report, site_url, output):
         y += 105
 
     section("01", "发行上市情况", "港交所官方发行和行情数据")
-    listing_table_height = max(240, 104 + 50 * len(weekly["companies"]))
     rr(draw, (58, y, 1022, y + listing_table_height), 24, C["white"], C["line"])
-    text(draw, (84, y + 39), "本周新上市", 20, C["ruby"], True)
-    text(draw, (988, y + 39), f"{weekly['count']}家", 18, C["ruby"], True, "ra")
-    for label, x in zip(("公司", "行业", "募资额", "发行市盈率", "首日涨跌", "保荐人"), (84, 315, 430, 555, 665, 775)):
-        text(draw, (x, y + 72), label, 13, C["muted"], True)
-    for idx, item in enumerate(weekly["companies"]):
-        yy = y + 114 + idx * 50
-        if idx % 2 == 0:
-            rr(draw, (72, yy - 21, 1008, yy + 21), 10, "#fffbfb")
-        fit_text(draw, item.get("shortName") or item["name"], (84, yy - 10, 295, yy + 15), 15, bold=True, max_lines=1)
-        text(draw, (315, yy), item.get("industry", "其他"), 13, C["ruby"], True, "lm")
-        text(draw, (430, yy), money(item["fundraisingHkd100m"]) if item["offerPrice"] > 0 else "—", 15, bold=True, anchor="lm")
-        text(draw, (555, yy), item["issuePeDisplay"], 16, C["ruby"], True, "lm")
+    text(draw, (84, y + 22), "本周新上市及中介机构", 21, C["ruby"], True)
+    text(draw, (988, y + 22), f"{weekly['count']}家", 18, C["ruby"], True, "ra")
+    for label, x in zip(("公司", "行业", "募资额", "发行市盈率", "首日涨跌"), (92, 321, 506, 682, 875)):
+        text(draw, (x, y + 61), label, 15, C["muted"], True)
+    draw.line((86, y + 89, 994, y + 89), fill=C["line"])
+    yy = y + 116
+    if not teams:
+        text(draw, (92, yy), "本周无新上市公司", 16, C["muted"])
+    for item, (height, labels) in zip(weekly["companies"], teams):
+        fit_text(draw, item.get("shortName") or item["name"], (92, yy - 13, 308, yy + 15), 19, bold=True, max_lines=1)
+        text(draw, (321, yy), item.get("industry", "其他"), 16, C["ruby"], True, "lm")
+        text(draw, (506, yy), money(item["fundraisingHkd100m"]) if item["offerPrice"] > 0 else "—", 18, bold=True, anchor="lm")
+        text(draw, (682, yy), item["issuePeDisplay"], 18, C["ruby"], True, "lm")
         return_value = item["firstDayReturn"]
         return_color = C["muted"] if not return_value else C["red"] if return_value > 0 else C["green"]
-        text(draw, (665, yy), pct(return_value), 15, return_color, True, "lm")
-        sponsors = (item.get("sponsors") or "—").split(" / ")
-        if len(sponsors) <= 2 and all(f(12).getlength(s) <= 215 for s in sponsors):
-            draw.multiline_text((775, yy), "\n".join(sponsors), font=f(12), fill=C["muted"], spacing=2, anchor="lm")
-        else:
-            fit_text(draw, " / ".join(sponsors), (775, yy - 15, 990, yy + 15), 11, C["muted"], max_lines=2, spacing=2)
+        text(draw, (875, yy), pct(return_value), 18, return_color, True, "lm")
+        top = yy + 22
+        rr(draw, (76, top, 1004, top + height), 12, "#faf7f5")
+        draw.line((435, top + 12, 435, top + height - 12), fill="#e5d9d5")
+        for x, dy, value, heading in labels:
+            text(draw, (x, top + dy), value, 14, C["ruby"] if heading else C["ink"], heading, "lt")
+        yy += height + 60
     y += listing_table_height + 30
     rr(draw, (58, y, 1022, y + 205), 24, C["white"], C["line"])
     text(draw, (84, y + 18), "年内概览", 20, C["ruby"], True)
@@ -243,8 +290,8 @@ def generate(report, site_url, output):
         text(draw, (x1 + 20, yy + 82), detail, 12, C["muted"], anchor="lt")
     footer_y = y + 104 + 132 + 112 + 45
     footer_bottom = footer_y + 110
-    if footer_bottom > H:
-        raise RuntimeError(f"Poster content exceeds canvas: {footer_bottom} > {H}")
+    if footer_bottom > image.height:
+        raise RuntimeError(f"Poster content exceeds canvas: {footer_bottom} > {image.height}")
     draw.rectangle((0, footer_y, W, footer_bottom), fill=C["ink"])
     text(draw, (58, footer_y + 43), "港股市场审核动态周报", 15, C["white"], True)
     text(draw, (58, footer_y + 75), "仅供信息参考，不构成投资建议", 12, "#aab4c5")

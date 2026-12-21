@@ -35,6 +35,11 @@ from openpyxl import load_workbook
 from opencc import OpenCC
 from pypdf import PdfReader
 
+if __package__:
+    from .ipo_advisers import extract_advisers, find_document
+else:
+    from ipo_advisers import extract_advisers, find_document
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data"
@@ -264,9 +269,24 @@ def write_issue_pe_records(payload: dict[str, Any]) -> None:
     ISSUE_PE_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+@lru_cache(maxsize=1)
 def hkex_active_stock_ids() -> dict[str, str]:
     rows = json.loads(fetch(HKEX_ACTIVE_STOCKS, attempts=3).decode("utf-8-sig"))
     return {str(row.get("c", "")).zfill(5): str(row.get("i", "")) for row in rows if row.get("c") and row.get("i")}
+
+
+def attach_advisers(companies: list[dict[str, Any]]) -> None:
+    """Only attach a verified team to its own listing, never reuse a previous issue."""
+    for item in companies:
+        code = item["stockCode"].zfill(5)
+        try:
+            url = find_document(item, hkex_active_stock_ids()[code], HKEX_TITLE_SEARCH, fetch)
+            item["advisers"] = extract_advisers(fetch(url, attempts=3), code, url)
+        except Exception as exc:
+            # A missing non-financial disclosure must not substitute a guessed firm
+            # or suppress an otherwise verified weekly market report.
+            print(f"::warning::HKEX advisers {code} ({item['shortName']}): {exc}", file=sys.stderr)
+            item["advisers"] = {"pending": True}
 
 
 def discover_listing_documents(listing: Listing, stock_id: str) -> tuple[str, str]:
@@ -1067,6 +1087,7 @@ def build_report(as_of: date) -> dict[str, Any]:
         })
         weekly_public.append(item)
     weekly_public.sort(key=lambda x: x["listedOn"], reverse=True)
+    attach_advisers(weekly_public)
 
     pipeline, pipeline_sources = read_hkex_pipeline(as_of, week_start)
     official_workload = read_official_workload(as_of)
